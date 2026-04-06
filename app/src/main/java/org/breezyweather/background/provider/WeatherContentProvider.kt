@@ -188,6 +188,7 @@ class WeatherContentProvider : ContentProvider() {
             )
             ProviderUri.WEATHER_CODE -> queryWeather(
                 selection = selection,
+                selectionArgs = selectionArgs,
                 withDailyQuery = uri.getQueryParameter("withDaily"),
                 withHourlyQuery = uri.getQueryParameter("withHourly"),
                 withMinutelyQuery = uri.getQueryParameter("withMinutely"),
@@ -280,8 +281,28 @@ class WeatherContentProvider : ContentProvider() {
         return matrixCursor
     }
 
+    private fun getLocationIdFromWeatherSelection(
+        selection: String?,
+        selectionArgs: Array<String>?,
+    ): String? {
+        val normalizedSelection = selection?.trim() ?: return null
+
+        if (Regex("""id\s*=\s*\?""", RegexOption.IGNORE_CASE).matches(normalizedSelection)) {
+            return selectionArgs?.singleOrNull()?.takeIf { it.isNotEmpty() }
+        }
+
+        return Regex("""id\s*=\s*(.+)""", RegexOption.IGNORE_CASE)
+            .matchEntire(normalizedSelection)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.trim()
+            ?.trim('"', '\'')
+            ?.takeIf { it.isNotEmpty() }
+    }
+
     private fun queryWeather(
         selection: String?,
+        selectionArgs: Array<String>?,
         withDailyQuery: String?,
         withHourlyQuery: String?,
         withMinutelyQuery: String?,
@@ -315,13 +336,7 @@ class WeatherContentProvider : ContentProvider() {
             ProviderLocation.COLUMN_WEATHER
         )
         val matrixCursor = MatrixCursor(columns)
-        if (selection == null) return matrixCursor
-
-        val regex = Regex("id *= *(-?[0-9.]+)&(-?[0-9.]+)&([a-z]+)")
-        val matching = regex.find(selection)
-        if (matching == null) return matrixCursor
-
-        val locationId = "${matching.groups[1]!!.value}&${matching.groups[2]!!.value}&${matching.groups[3]!!.value}"
+        val locationId = getLocationIdFromWeatherSelection(selection, selectionArgs) ?: return matrixCursor
 
         val location = runBlocking {
             getLocationRepository(context!!)
